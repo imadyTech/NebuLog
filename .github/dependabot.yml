@@ -9,17 +9,18 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    # A major-version bump of the platform is a planned migration, not a dependency update: the
-    # base images, global.json, the target framework and CI all have to move together. Dependabot
+    # A major-version bump is a planned migration, not a dependency update. For the platform the
+    # base images, global.json, the target framework and CI all have to move together: Dependabot
     # opened five 10.0.15 -> 11.0.0 pull requests on 2026-11-18 that could not build against a
     # net10.0 project, and closing them only suppresses those exact versions — 11.0.1 would open
-    # the same five again. Drop this rule when the .NET 11 migration work order is written.
+    # the same five again. The rule names every package rather than Microsoft.* because the first
+    # version of it named only Microsoft.*, and Scalar.AspNetCore 2.20.0 -> 3.5.1 then walked
+    # straight through it on 2026-12-18 (merged as #117; it happened to be harmless, but it
+    # changed how the reference page loads its assets and nobody reviewed that beforehand).
+    # Minors and patches still flow. A major goes in deliberately, by raising the version in
+    # Directory.Packages.props by hand.
     ignore:
-      - dependency-name: "Microsoft.AspNetCore.*"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "Microsoft.Extensions.*"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "Microsoft.EntityFrameworkCore.*"
+      - dependency-name: "*"
         update-types: ["version-update:semver-major"]
     groups:
       # Versions live in one central Directory.Packages.props, and several of these packages sit on
@@ -40,10 +41,11 @@ updates:
     directory: /web/dashboard
     schedule:
       interval: weekly
-    # The SignalR client has to match the server's protocol version, so it moves with the .NET
-    # upgrade rather than on its own (PR #87 bumped it to 11.0.0 against a 10.0.15 server).
+    # Same reasoning as the nuget entry above. The SignalR client in particular has to match the
+    # server's protocol version, so it moves with the .NET upgrade rather than on its own
+    # (PR #87 bumped it to 11.0.0 against a 10.0.15 server).
     ignore:
-      - dependency-name: "@microsoft/signalr"
+      - dependency-name: "*"
         update-types: ["version-update:semver-major"]
     groups:
       # Grouped so a week's tooling bumps arrive as one pull request rather than six.
@@ -55,6 +57,9 @@ updates:
     directory: /web/shop
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       dev-tooling:
         dependency-type: development
@@ -64,14 +69,23 @@ updates:
     directory: /tests/smoke
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   # The browser OTLP sample (WO-0004).
   - package-ecosystem: npm
     directory: /samples/browser
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using NebuLog.Server.Api;
 using NebuLog.Server.Identity;
 using Xunit;
@@ -44,8 +45,70 @@ public sealed class HostInfrastructureTests
         Assert.Contains("openapi/v1.json", html, StringComparison.Ordinal);
 
         var policy = Assert.Single(response.Headers.GetValues("Content-Security-Policy"));
-        Assert.Contains("cdn.jsdelivr.net", policy, StringComparison.Ordinal);
         Assert.Contains("frame-ancestors 'none'", policy, StringComparison.Ordinal);
+
+        // What matters is that the policy covers what the page loads, so that is what is checked.
+        // The older form asserted that the string "cdn.jsdelivr.net" appeared in the policy, which
+        // stayed green after Scalar.AspNetCore 3.x stopped using the CDN and began serving its own
+        // bundle from /scalar: the allowance had become dead and the test could not tell. Reading
+        // the hosts out of the page keeps the two in step in both directions — a host the page
+        // starts referencing fails here until the policy admits it.
+        foreach (var host in ReferencedHosts(html))
+        {
+            Assert.Contains(host, policy, StringComparison.Ordinal);
+        }
+
+        // And the same-origin assets really are served, so "no third-party host" does not quietly
+        // mean "no assets at all" — which is also why the list is required to be non-empty: a
+        // markup change that stopped the extraction from matching would otherwise turn both loops
+        // above into no-ops and leave the test green while checking nothing.
+        var assets = ReferencedRelativeAssets(html, "/scalar/v1").ToList();
+        Assert.NotEmpty(assets);
+
+        foreach (var asset in assets)
+        {
+            using var assetResponse = await client.GetAsync(
+                new Uri(asset, UriKind.Relative), TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, assetResponse.StatusCode);
+        }
+    }
+
+    /// <summary>The src/href attribute values of a page, as written in the markup.</summary>
+    private static IEnumerable<string> ReferencedUrls(string html) =>
+        Regex.Matches(html, @"(?:src|href)\s*=\s*[""'](?<url>[^""']+)[""']", RegexOptions.IgnoreCase)
+            .Select(match => match.Groups["url"].Value);
+
+    /// <summary>The external hosts a page references, with no duplicates.</summary>
+    private static IEnumerable<string> ReferencedHosts(string html) =>
+        ReferencedUrls(html)
+            .Where(url => url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                || url.StartsWith("//", StringComparison.Ordinal))
+            .Select(url => new Uri(url.StartsWith("//", StringComparison.Ordinal) ? $"https:{url}" : url).Host)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The same-origin assets a page references, resolved against the page's own path and with no
+    /// duplicates.
+    /// </summary>
+    /// <remarks>
+    /// Scalar writes them document-relative — <c>src="scalar.js"</c> on a page served at
+    /// <c>/scalar/v1</c> — so they have to be resolved the way a browser would rather than taken
+    /// literally, or nothing matches and the checks above pass over an empty list.
+    /// </remarks>
+    private static IEnumerable<string> ReferencedRelativeAssets(string html, string pagePath)
+    {
+        // Only the path of the result is used; the authority is a placeholder Uri needs to resolve.
+        var page = new Uri(new Uri("https://placeholder.invalid"), pagePath);
+
+        return ReferencedUrls(html)
+            .Where(url => !url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                && !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                && !url.StartsWith("//", StringComparison.Ordinal)
+                && !url.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+                && !url.StartsWith('#'))
+            .Select(url => new Uri(page, url).PathAndQuery)
+            .Distinct(StringComparer.Ordinal);
     }
 
     [Fact]

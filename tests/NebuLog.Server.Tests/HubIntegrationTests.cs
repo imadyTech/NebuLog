@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Linq;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using NebuLog.Contracts;
@@ -85,7 +86,7 @@ public sealed class HubIntegrationTests
 
         // SendCommand is the one hub method that needs more than Viewer.
         await using var viewer = await factory.ConnectViewerAsync(NebuLogRoles.Operator);
-        await using var producer = await factory.ConnectProducerAsync("orders");
+        await using var producer = await ConnectRegisteredProducerAsync(factory, viewer, "orders");
 
         var delivered = new TaskCompletionSource<NebuLogCommand>(TaskCreationOptions.RunContinuationsAsynchronously);
         producer.On<NebuLogCommand>(HubRoutes.ReceiveCommand, command => delivered.TrySetResult(command));
@@ -189,6 +190,56 @@ public sealed class HubIntegrationTests
         Assert.Equal(1, received.TotalIngested);
         Assert.Equal(1, received.CountsByBand["Error"]);
         Assert.Contains("orders", received.Services);
+    }
+
+    /// <summary>
+    /// Connects a producer and waits until the server has it in the connected-client registry.
+    ///
+    /// <para>
+    /// <c>StartAsync</c> returns once the handshake response arrives, but the server adds the
+    /// connection to the registry in <c>OnConnectedAsync</c>, which it dispatches *after* writing
+    /// that response. So a hub method that addresses a producer by connection id — SendCommand is
+    /// the only one — can reach the server before the registry knows the producer exists. On a
+    /// developer machine the window never opens; this passed ten consecutive local runs while CI
+    /// run 45606512474 failed with <c>HubException: no connected producer</c>.
+    /// </para>
+    /// <para>
+    /// Waiting on <see cref="HubRoutes.ClientsChanged"/> is also the order the product works in: a
+    /// connection id only ever reaches an operator through that broadcast, which the server sends
+    /// after registering. Reading the id straight off the client object, as this test used to, is
+    /// what let it outrun the server — the race was in the test, not in the hub.
+    /// </para>
+    /// </summary>
+    private static async Task<HubConnection> ConnectRegisteredProducerAsync(
+        NebuLogAppFactory factory,
+        HubConnection viewer,
+        string serviceName)
+    {
+        var snapshots = new System.Collections.Concurrent.ConcurrentQueue<IReadOnlyList<ConnectedClientInfo>>();
+        using var arrived = new SemaphoreSlim(0);
+
+        // Subscribed before the producer connects, so the broadcast cannot be missed.
+        using var subscription = viewer.On<IReadOnlyList<ConnectedClientInfo>>(
+            HubRoutes.ClientsChanged,
+            clients =>
+            {
+                snapshots.Enqueue(clients);
+                arrived.Release();
+            });
+
+        var producer = await factory.ConnectProducerAsync(serviceName);
+        var connectionId = producer.ConnectionId;
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+
+        // Scan before waiting: the broadcast may already have arrived.
+        while (!snapshots.Any(clients => clients.Any(client => client.ConnectionId == connectionId)))
+        {
+            await arrived.WaitAsync(timeout.Token);
+        }
+
+        return producer;
     }
 
     internal static async Task PublishAndWaitAsync(

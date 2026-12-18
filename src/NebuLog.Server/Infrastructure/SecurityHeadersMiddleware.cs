@@ -6,21 +6,27 @@ namespace NebuLog.Server.Infrastructure;
 /// <summary>Adds the baseline security response headers to every response.</summary>
 /// <remarks>
 /// The dashboard is served same-origin and loads no third-party assets, so the policy can stay
-/// tight. <c>/scalar</c> is the one exception: its bundle is loaded from a CDN and it applies
-/// inline styles, so that path gets its own slightly wider policy rather than relaxing the default.
-/// A deployment may add further sources through <see cref="NebuLogCspOptions"/>.
+/// tight. <c>/scalar</c> is the one exception: it applies inline styles and emits an inline
+/// configuration script, so that path gets its own slightly wider policy rather than relaxing the
+/// default. A deployment may add further sources through <see cref="NebuLogCspOptions"/>.
 /// </remarks>
 internal sealed class SecurityHeadersMiddleware
 {
     private const string BaseScriptSrc = "'self'";
     private const string BaseConnectSrc = "'self'";
 
-    // Scalar renders from a CDN bundle and injects inline styles and a configuration script.
+    // Scalar injects inline styles and an inline configuration script, so this path needs
+    // 'unsafe-inline' where the default policy does not. It needs nothing else: since
+    // Scalar.AspNetCore 3.x the reference page serves its own bundle from /scalar rather than
+    // pulling it from jsdelivr, so the CDN allowances this policy used to carry were dead — the
+    // page referenced no third-party host at all. HostInfrastructureTests asserts that, by
+    // checking the hosts the served page actually references against this policy instead of
+    // checking this string's text.
     private const string ScalarContentSecurityPolicy =
         "default-src 'self'; connect-src 'self'; img-src 'self' data: https:; " +
-        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; " +
-        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; " +
-        "font-src 'self' data: https://cdn.jsdelivr.net; frame-ancestors 'none'; base-uri 'self'";
+        "style-src 'self' 'unsafe-inline'; " +
+        "script-src 'self' 'unsafe-inline'; " +
+        "font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'";
 
     private readonly RequestDelegate _next;
     private readonly IOptionsMonitor<NebuLogCspOptions> _options;

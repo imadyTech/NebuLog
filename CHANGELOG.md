@@ -20,13 +20,41 @@ All notable changes to this project are recorded here. The format follows
   deliberately quadratic filter, the counting assertion reports 312,512,500 against an expected
   25,000.
 
+- `HubIntegrationTests.SendCommandReachesTheTargetProducer` no longer races the server. The client's
+  `StartAsync` returns when the handshake response arrives, but the hub registers the connection in
+  `OnConnectedAsync`, which is dispatched after that response is written — so a `SendCommand`
+  addressed by connection id could reach the server before the registry knew the producer. The test
+  now waits for the `ClientsChanged` broadcast, which is the order the product itself works in: an
+  operator only ever learns a connection id from that broadcast, sent after registration. The race
+  was in the test, not in the hub. Reproduced by widening the window with a delay in
+  `OnConnectedAsync`: the old form then fails with the exact CI message, the new form passes.
+
 ### Changed
 
-- Dependabot no longer opens major-version pull requests for `Microsoft.AspNetCore.*`,
-  `Microsoft.Extensions.*`, `Microsoft.EntityFrameworkCore.*` or `@microsoft/signalr`. Moving to
-  .NET 11 means moving the base images, `global.json`, the target framework and CI together, which
-  is a work order rather than a dependency bump; five such pull requests opened on 2026-11-18 could
-  not build against a net10.0 project.
+- Dependabot no longer opens major-version pull requests for **any** package, in any of the six
+  manifests. Moving to .NET 11 means moving the base images, `global.json`, the target framework and
+  CI together, which is a work order rather than a dependency bump; five such pull requests opened
+  on 2026-11-18 could not build against a net10.0 project.
+
+  The first version of this rule named only `Microsoft.*`, and `Scalar.AspNetCore` 2.20.0 → 3.5.1
+  walked straight through it on 2026-12-18 because it is third-party. That one turned out to be
+  harmless, but it changed how the reference page loads its assets and nobody looked at it before it
+  merged — which is the thing the rule exists to prevent. Minors and patches still flow; a major now
+  goes in by hand.
+
+- The content security policy for `/scalar` no longer allows `cdn.jsdelivr.net` as a script, style
+  or font source. Since Scalar.AspNetCore 3.x the reference page serves its own bundle from
+  `/scalar` instead of pulling it from the CDN, so those allowances were admitting a third-party
+  script host that the page does not use — on the one path in the whole application that ever
+  allowed one. `'unsafe-inline'` stays: the page still emits an inline configuration script.
+
+  `HostInfrastructureTests.ScalarGetsItsOwnWiderPolicy` was green throughout, because it asserted
+  that the string `cdn.jsdelivr.net` appeared in the policy — never that the policy covered what the
+  page loads. It now reads the hosts out of the served markup and checks them against the policy, so
+  the two stay in step in both directions, and requires the extracted asset list to be non-empty so
+  a markup change cannot quietly reduce the check to a no-op. That guard earned its place
+  immediately: the first version of the extraction only matched root-relative URLs and Scalar writes
+  them document-relative, so it found nothing.
 - The remaining .NET packages are grouped into one `dotnet` pull request. Versions live in a single
   central `Directory.Packages.props` and several sit on adjacent lines; Git merges with three lines
   of context, so separate pull requests changing adjacent lines conflict with each other.
