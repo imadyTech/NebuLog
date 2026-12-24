@@ -4,7 +4,17 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.1.6] — 2026-12-24
+
+Two checks that were watching the wrong thing, a content security policy that had gone stale
+without anything noticing, and the December platform patches. All three supply-chain layers clean.
+
+**This release carries the .NET 10.0.16 servicing update of 2026-12-08** (26 CVEs across the runtime
+and ASP.NET Core, including several remote-code-execution fixes). Both layers are covered: the
+`Microsoft.*` packages were raised to 10.0.16, and the rebuilt image carries the 10.0.16 shared
+runtime — verified in the deployed image with `dotnet --list-runtimes`, against 10.0.15 in 2.1.5.
+Microsoft notes that three of those CVEs are not remediated by updating the base image alone and
+require the application to be rebuilt, which is what this release is.
 
 ### Fixed
 
@@ -58,6 +68,23 @@ All notable changes to this project are recorded here. The format follows
 - The remaining .NET packages are grouped into one `dotnet` pull request. Versions live in a single
   central `Directory.Packages.props` and several sit on adjacent lines; Git merges with three lines
   of context, so separate pull requests changing adjacent lines conflict with each other.
+
+### Dependencies
+
+Fourteen grouped Dependabot pull requests, merged 2026-12-18 to 2026-12-24. Minor and patch only —
+the major-version rule held, with nothing to review by hand.
+
+- `Microsoft.*` 10.0.15 → **10.0.16** (the December servicing update described above), arriving as
+  one grouped pull request rather than eleven.
+- OpenTelemetry instrumentation 1.21.0 → 1.22.0, now level with the core packages again.
+- `Google.Protobuf` 3.36.2 → 3.37.1, `Grpc.Tools` 2.85.0 → 2.86.0, `Scalar.AspNetCore` 3.5.1 →
+  3.6.0, `xunit.v3` 4.0.3 → 4.0.4.
+- TypeScript 7.0 → 7.1 across all four npm manifests; `tsc -b` passes, so this is type-checked
+  rather than only bundled. Vite 8.4.0 → 8.4.4, oxlint 1.95.0 → 1.98.0, jsdom 31.0.1 → 31.3.0,
+  react-router 8.5.3 → 8.5.5, Playwright 1.66.0 → 1.66.1.
+- The `ws` memory-exhaustion advisory (GHSA-37g9-w4hg-h9qr) reached the lockfile and is resolved.
+  It had been assessed as unreachable — the built bundle carries SignalR but none of `ws` — so this
+  closes it rather than fixing an exposure.
 
 ## [2.1.5] — 2026-11-12
 
